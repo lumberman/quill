@@ -72,9 +72,13 @@ Omarchy ships everything except Ollama:
 ## Install
 
 ```bash
+git clone https://github.com/lumberman/quill.git ~/Projects/quill
 cd ~/Projects/quill
 ./install.sh
 ```
+
+To install a tagged release and not the newest code, add
+`--branch v1.0.0` to the `git clone` command.
 
 The installer will ask for your sudo password (to install Ollama), then:
 
@@ -97,6 +101,70 @@ Check the result at any time:
 ```bash
 quill doctor
 ```
+
+## Update
+
+The command and the bar icon are links into the checkout, so an update is a
+`git pull` and a re-run of the installer. The installer keeps your
+`config.toml` and your keybindings, and it adds nothing a second time.
+
+```bash
+cd ~/Projects/quill
+git pull --ff-only
+./install.sh
+quill doctor
+```
+
+The release notes are in [`CHANGELOG.md`](CHANGELOG.md).
+
+If you cloned a tagged release with `--branch`, the checkout is detached and
+`git pull` cannot update it. Fetch the tags and select the release you want
+instead (replace `vX.Y.Z` with its published tag), then re-run the installer:
+
+```bash
+git fetch origin --tags
+git switch --detach vX.Y.Z
+./install.sh
+quill doctor
+```
+
+## Uninstall
+
+Quill changes a few things outside its own folder. Undo them in this order.
+The installer left a backup next to each Hyprland and shell file it edited,
+named `*.bak.<date>-before-quill`.
+
+```bash
+quill logout                      # forget a stored OpenRouter key
+sed -i '/^-- >>> quill >>>$/,/^-- <<< quill <<<$/d' \
+    ~/.config/hypr/bindings.lua ~/.config/hypr/hyprland.lua
+hyprctl reload
+```
+
+```bash
+rm ~/.config/omarchy/plugins/quill.writer
+python3 - <<'EOF'
+import json, pathlib
+path = pathlib.Path.home() / ".config/omarchy/shell.json"
+cfg = json.loads(path.read_text())
+for section in cfg.get("bar", {}).get("layout", {}).values():
+    if isinstance(section, list):
+        section[:] = [w for w in section
+                      if not (isinstance(w, dict) and w.get("id") == "quill.writer")]
+path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
+EOF
+omarchy-restart-shell
+```
+
+```bash
+rm ~/.local/bin/quill
+rm -r ~/.config/quill
+```
+
+The last command deletes your settings and a key that Quill stored in
+`~/.config/quill/credentials.json`. Skip it to keep them. These uninstall
+steps leave Ollama and its models installed. Remove those with `pacman` and
+`ollama rm` if you want them gone. Then delete the checkout.
 
 ## Keybindings
 
@@ -162,10 +230,11 @@ Add `--quiet` to drop the notification, e.g. for scripts.
 
 Quill pastes only after Hyprland confirms the original window has
 focus and the clipboard reads back the result. It refuses before
-writing when the clipboard offers no text type, is empty, or cannot
-be read. Offers with any text type, including some file lists, count
-as text, and only their plain text is put back. Putting it back is
-best effort. On refusal you get a notification even with `--quiet`,
+writing when the clipboard holds something it cannot put back, such
+as an image, or when the clipboard cannot be read. An empty clipboard
+is fine: Quill clears it again after the edit. Offers with any text
+type, including some file lists, count as text, and only their plain
+text is put back. Putting it back is best effort. On refusal you get a notification even with `--quiet`,
 and the command exits 1. The result goes to stdout and, when
 possible, to a new owner-only `draft-*.txt` in
 `$XDG_RUNTIME_DIR/quill/`. Delete old drafts when you are done.
@@ -518,6 +587,22 @@ python3 tests/mock_openrouter.py &    # OpenRouter stand-in that verifies PKCE
 ./bin/quill menu                      # against the mock, no model needed
 python3 tests/paste_harness.py "txet" # a text field to test replacement into
 ```
+
+### Checks before a release
+
+```bash
+export PYTHONPATH=$PWD/src:$PWD/tests
+(set -e; for t in tests/test_*.py; do python3 "$t"; done)
+python3 tests/smoke_nested_hyprland.py --park
+```
+
+`tests/test_install.py` runs the installer and the uninstall steps in a
+throwaway home folder. `tests/smoke_nested_hyprland.py` starts a second
+Hyprland inside your session, with its own clipboard, and drives the real
+`quill` against text fields and a terminal in it. A local mock stands in for
+the model, so it costs nothing and no text leaves the machine. It does not
+touch your own windows or your own clipboard. A real mouse selection and
+your own keybindings still need a manual check.
 
 ## Layout
 

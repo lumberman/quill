@@ -6,6 +6,10 @@ Mirrors its buffer to /tmp/quill_harness.txt so a test script can assert on
 what actually landed in the widget, and writes its Hyprland address to
 /tmp/quill_harness.addr.
 
+To run several at once, set QUILL_HARNESS_ID=B. The id becomes part of the
+application id and of both file names (quill_harnessB.txt, ...), and
+QUILL_HARNESS_DIR moves the files out of /tmp.
+
 Focus it explicitly before injecting any keys:
 
     hyprctl dispatch "hl.dsp.focus({ window = \"address:$ADDR\" })"
@@ -16,6 +20,7 @@ window edits whatever the user happened to have open.
 """
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -25,12 +30,16 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
-OUT = "/tmp/quill_harness.txt"
+ID = os.environ.get("QUILL_HARNESS_ID", "")
+DIR = pathlib.Path(os.environ.get("QUILL_HARNESS_DIR", "/tmp"))
+OUT = str(DIR / f"quill_harness{ID}.txt")
+ADDR = DIR / f"quill_harness{ID}.addr"
+APP_ID = f"com.omarchy.QuillHarness{ID}"
 START = sys.argv[1] if len(sys.argv) > 1 else "hello"
 
 
 def on_activate(app):
-    win = Gtk.ApplicationWindow(application=app, title="Quill Paste Harness")
+    win = Gtk.ApplicationWindow(application=app, title=f"Quill Paste Harness {ID}".strip())
     win.set_default_size(700, 200)
     view = Gtk.TextView()
     view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
@@ -49,9 +58,8 @@ def on_activate(app):
         except Exception:
             return True
         for client in clients:
-            if client.get("class") == "com.omarchy.QuillHarness":
-                pathlib.Path("/tmp/quill_harness.addr").write_text(
-                    client["address"])
+            if client.get("class") == APP_ID:
+                ADDR.write_text(client["address"])
                 return False
         return True
 
@@ -66,6 +74,6 @@ def on_activate(app):
     GLib.timeout_add(300, mirror)
 
 
-app = Gtk.Application(application_id="com.omarchy.QuillHarness")
+app = Gtk.Application(application_id=APP_ID)
 app.connect("activate", on_activate)
 app.run([])

@@ -14,6 +14,8 @@ import time
 from . import hypr
 
 _TEXT_HINTS = ("text/plain", "text/", "string", "utf8_string")
+# What wl-paste prints when no client has copied anything.
+_NOTHING_COPIED = "nothing is copied"
 
 
 class CapturedClipboard(str):
@@ -105,18 +107,24 @@ def _focus_target(address: str) -> bool:
 
 
 def _snapshot() -> tuple[str, str]:
-    """Classify the clipboard as ("text", value) or ("other", "").
+    """Classify the clipboard as ("text", value), ("empty", "") or ("other", "").
 
-    Other covers non-text offers, failed reads and an empty clipboard.
-    wl-paste exits non-zero both when nothing is copied and when it
-    cannot read the offer, so Quill treats both as unrestorable.
+    Empty means wl-paste said that nothing is copied: there is nothing to
+    lose, so Quill may write to it. Other covers non-text offers and failed
+    reads, which Quill cannot put back, so it must not overwrite them.
+    wl-paste exits non-zero for both reasons, so only its message tells an
+    empty clipboard from a clipboard it could not read.
     """
     try:
         res = subprocess.run(["wl-paste", "--list-types"],
                              capture_output=True, text=True,
                              timeout=3, check=False)
         types = res.stdout.lower()
-        if res.returncode != 0 or not types.strip():
+        if res.returncode != 0:
+            if _NOTHING_COPIED in res.stderr.lower():
+                return "empty", ""
+            return "other", ""
+        if not types.strip():
             return "other", ""
         if not any(hint in types for hint in _TEXT_HINTS):
             return "other", ""
@@ -221,16 +229,18 @@ def replace_selection(text: str, win: dict | None, saved_clipboard: str | None,
     The caller must have closed any Quill surface first: the paste chord is sent
     to whatever holds keyboard focus, and our own layer surface would swallow it.
 
-    Returns False when the target is not focused, the clipboard cannot be
-    restored, the write does not read back, or a key dispatch fails. A failed
-    key-up can follow an accepted key-down, so False does not prove that the
-    target app made no change. Focus does not prove selection identity.
+    Returns False when the target is not focused, the clipboard holds
+    something Quill cannot restore, the write does not read back, or a key
+    dispatch fails. An empty clipboard is fine. A failed key-up can follow an
+    accepted key-down, so False does not prove that the target app made no
+    change. Focus does not prove selection identity.
     """
     address = (win or {}).get("address", "")
     if not _focus_target(address):
         restore_capture_if_owned(saved_clipboard)
         return False
-    # Refuse before writing anything that a failure could not undo.
+    # Refuse before writing anything that a failure could not undo. An
+    # empty clipboard holds nothing to lose, so it does not count.
     kind, before = _snapshot()
     if kind == "other":
         restore_capture_if_owned(saved_clipboard)
@@ -258,5 +268,9 @@ def replace_selection(text: str, win: dict | None, saved_clipboard: str | None,
         # anything copied since then alone.
         time.sleep(0.45)
         if _current_text() == text:
-            _restore(saved_clipboard)
+            if saved_clipboard is None and kind == "empty":
+                # Nothing was copied before the edit, so leave it that way.
+                clear_clipboard()
+            else:
+                _restore(saved_clipboard)
     return True
