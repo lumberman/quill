@@ -117,6 +117,17 @@ quill doctor
 
 The release notes are in [`CHANGELOG.md`](CHANGELOG.md).
 
+If you cloned a tagged release with `--branch`, the checkout is detached and
+`git pull` cannot update it. Fetch the tags and select the release you want
+instead (replace `vX.Y.Z` with its published tag), then re-run the installer:
+
+```bash
+git fetch origin --tags
+git switch --detach vX.Y.Z
+./install.sh
+quill doctor
+```
+
 ## Uninstall
 
 Quill changes a few things outside its own folder. Undo them in this order.
@@ -151,8 +162,8 @@ rm -r ~/.config/quill
 ```
 
 The last command deletes your settings and a key that Quill stored in
-`~/.config/quill/credentials.json`. Skip it to keep them. Quill never
-installs or removes Ollama or its models. Remove those with `pacman` and
+`~/.config/quill/credentials.json`. Skip it to keep them. These uninstall
+steps leave Ollama and its models installed. Remove those with `pacman` and
 `ollama rm` if you want them gone. Then delete the checkout.
 
 ## Keybindings
@@ -581,7 +592,7 @@ python3 tests/paste_harness.py "txet" # a text field to test replacement into
 
 ```bash
 export PYTHONPATH=$PWD/src:$PWD/tests
-for t in tests/test_*.py; do python3 "$t" || break; done
+(set -e; for t in tests/test_*.py; do python3 "$t"; done)
 python3 tests/smoke_nested_hyprland.py --park
 ```
 

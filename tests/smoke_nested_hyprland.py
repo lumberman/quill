@@ -173,6 +173,7 @@ class Smoke:
         self.procs: list[subprocess.Popen] = []
         self.results: list[tuple[str, str, str]] = []
         self.host_env = dict(os.environ)
+        self.compositor_pid: int | None = None
         # Whatever the user had focused before the nested window appeared.
         self.host_focus = self._host_active() if park else None
 
@@ -238,6 +239,7 @@ class Smoke:
                     ["pgrep", "-f", f"^Hyprland -c {self.work}/hyprland.lua"],
                     capture_output=True, text=True).stdout.split()
                 environ = Path(f"/proc/{children[0]}/environ").read_bytes()
+                self.compositor_pid = int(children[0])
                 for item in environ.split(b"\0"):
                     if item.startswith(b"DBUS_SESSION_BUS_ADDRESS="):
                         bus = item.split(b"=", 1)[1].decode()
@@ -262,7 +264,9 @@ class Smoke:
             ["hyprctl", "clients", "-j"], capture_output=True, text=True,
             env=self.host_env).stdout or "[]")
         for client in clients:
-            if client.get("class") == "aquamarine":
+            if (self.compositor_pid is not None
+                    and client.get("class") == "aquamarine"
+                    and client.get("pid") == self.compositor_pid):
                 subprocess.run(["hyprctl", "dispatch",
                                 'hl.dsp.window.move({ workspace = '
                                 '"special:quillsmoke", follow = false, window = '
