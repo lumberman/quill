@@ -23,13 +23,15 @@ settings window you can use without a mouse.
   Hyprland reports that window as active, and that the clipboard reads back
   the result. If the window closed, or focus moved, nothing is pasted. The
   result goes to a private draft file, and Quill tells you.
-- Quill refuses to overwrite a clipboard that holds something it cannot put
-  back, such as an image. An empty clipboard is fine. Quill clears it again
-  after the edit.
+- At replacement time, Quill refuses to overwrite a clipboard that holds
+  something it cannot put back, such as an image. With a PRIMARY selection,
+  an empty clipboard is cleared again after the edit. The Copy fallback has
+  the clipboard limits listed below.
 - After Retry, Escape or a new choice, an answer that arrives late from an
   older request cannot change the newer result or paste.
-- Copy and paste use physical keycodes, so a virtual input-method keyboard
-  or a non-Latin layout cannot make Hyprland reject the key name.
+- Copy and paste keep the active layout's key names, including Dvorak and
+  Workman. If Hyprland explicitly reports a missing key name, they fall back
+  to conventional physical key positions without repeating an accepted chord.
 
 ### Install, update and remove
 

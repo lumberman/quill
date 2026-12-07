@@ -422,12 +422,14 @@ class ReplaceClipboardTests(ClipboardCase):
     def test_empty_clipboard_is_cleared_again_when_the_paste_chord_fails(self):
         self.desk.focused = "0xaaa"
         self.desk.clipboard = None
-        original_dispatch = hypr.dispatch
+        original_run = hypr._run_result
 
-        def reject_keys(expression):
-            return False if "send_key_state" in expression else original_dispatch(expression)
+        def reject_keys(args, *a, **kw):
+            if "send_key_state" in args[-1]:
+                return subprocess.CompletedProcess(args, 7, "error: rejected", "")
+            return original_run(args, *a, **kw)
 
-        with mock.patch.object(hypr, "dispatch", reject_keys):
+        with mock.patch.object(hypr, "_run_result", reject_keys):
             replaced = clipboard.replace_selection("new text", self.target, None)
         self.assertIs(replaced, False)
         self.assertEqual(self.desk.pastes, [])
@@ -501,12 +503,14 @@ class ReplaceClipboardTests(ClipboardCase):
 
     def test_rejected_paste_chord_refuses_and_restores(self):
         self.desk.focused = "0xaaa"
-        original_dispatch = hypr.dispatch
+        original_run = hypr._run_result
 
-        def reject_keys(expression):
-            return False if "send_key_state" in expression else original_dispatch(expression)
+        def reject_keys(args, *a, **kw):
+            if "send_key_state" in args[-1]:
+                return subprocess.CompletedProcess(args, 7, "error: rejected", "")
+            return original_run(args, *a, **kw)
 
-        with mock.patch.object(hypr, "dispatch", reject_keys):
+        with mock.patch.object(hypr, "_run_result", reject_keys):
             replaced = clipboard.replace_selection("Fixed text", self.target, "saved")
         self.assertIs(replaced, False)
         self.assertEqual(self.desk.pastes, [])
@@ -660,20 +664,68 @@ class CaptureFocusTests(ClipboardCase):
 
 
 class HyprDispatchTests(ClipboardCase):
+    def test_ambiguous_key_down_failure_never_retries_a_paste(self):
+        failures = (None, subprocess.CompletedProcess([], 7, "error: denied", ""),
+                    subprocess.CompletedProcess([], 0, "", "error: uncertain outcome"))
+        for failure in failures:
+            with self.subTest(failure=failure):
+                calls = []
+
+                def run(args, **kwargs):
+                    calls.append(args[-1])
+                    return failure if '"down"' in args[-1] else subprocess.CompletedProcess(args, 0, "ok", "")
+
+                with mock.patch.object(hypr, "_run_result", side_effect=run):
+                    self.assertIs(hypr.send_shortcut("CTRL", "V"), False)
+                self.assertEqual(len(calls), 2)
+                self.assertFalse(any('code:' in expression for expression in calls))
+
+    def test_key_up_lookup_error_never_repeats_an_accepted_paste(self):
+        calls = []
+
+        def run(args, **kwargs):
+            calls.append(args[-1])
+            up = '"up"' in args[-1]
+            return subprocess.CompletedProcess(args, 7 if up else 0,
+                "error: send_key_state: key not found" if up else "ok", "")
+
+        with mock.patch.object(hypr, "_run_result", side_effect=run):
+            self.assertIs(hypr.send_shortcut("CTRL", "V"), False)
+        self.assertEqual(len(calls), 2)
+        self.assertFalse(any('code:' in expression for expression in calls))
+
+    def test_existing_key_names_are_preserved_for_non_qwerty_layouts(self):
+        calls = []
+
+        def accepts_names_only(args, **kwargs):
+            calls.append(args[-1])
+            ok = 'code:' not in args[-1]
+            return subprocess.CompletedProcess(args, 0 if ok else 7,
+                                               'ok' if ok else 'error: wrong physical position', '')
+
+        with mock.patch.object(hypr.subprocess, "run", side_effect=accepts_names_only):
+            self.assertIs(hypr.send_shortcut("CTRL", "V"), True)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all('key = "V"' in expression for expression in calls))
+
     def test_copy_and_paste_work_when_the_active_keymap_has_no_latin_keysyms(self):
         for mods, key in (("CTRL", "C"), ("CTRL", "V"), ("SHIFT", "Insert")):
             with self.subTest(key=key):
                 calls = []
 
-                def keymap_without_symbols(expression):
+                def keymap_without_symbols(args, **kwargs):
+                    expression = args[-1]
                     calls.append(expression)
-                    return 'key = "code:' in expression
+                    physical = 'key = "code:' in expression
+                    return subprocess.CompletedProcess(args, 0 if physical else 7,
+                        "ok" if physical else "error: send_key_state: key not found", "")
 
-                with mock.patch.object(hypr, "dispatch", side_effect=keymap_without_symbols):
+                with mock.patch.object(hypr.subprocess, "run", side_effect=keymap_without_symbols):
                     self.assertIs(hypr.send_shortcut(mods, key), True)
-                self.assertEqual(len(calls), 2)
-                self.assertIn('"down"', calls[0])
-                self.assertIn('"up"', calls[1])
+                self.assertEqual(len(calls), 3)
+                self.assertNotIn('code:', calls[0])
+                self.assertIn('"down"', calls[1])
+                self.assertIn('"up"', calls[2])
 
     def test_dispatch_uses_exit_status_even_for_empty_output(self):
         def command_result(status):
@@ -694,11 +746,14 @@ class HyprDispatchTests(ClipboardCase):
             with self.subTest(rejected=rejected):
                 calls = []
 
-                def dispatch_edge(expression):
+                def dispatch_edge(args, **kwargs):
+                    expression = args[-1]
                     calls.append(expression)
-                    return f'"{rejected}"' not in expression
+                    rejected_edge = f'"{rejected}"' in expression
+                    return subprocess.CompletedProcess(args, 7 if rejected_edge else 0,
+                                                       "error: rejected" if rejected_edge else "ok", "")
 
-                with mock.patch.object(hypr, "dispatch", dispatch_edge):
+                with mock.patch.object(hypr.subprocess, "run", side_effect=dispatch_edge):
                     self.assertIs(hypr.send_shortcut("CTRL", "V"), False)
                 self.assertEqual(len(calls), 2)
                 self.assertIn('"up"', calls[1])

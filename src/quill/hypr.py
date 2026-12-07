@@ -96,6 +96,10 @@ def is_terminal(win: dict | None) -> bool:
 def dispatch(expr: str) -> bool:
     """Run a Lua dispatcher expression. Returns True when Hyprland accepted it."""
     result = _run_result(["hyprctl", "dispatch", expr])
+    return _dispatch_accepted(result)
+
+
+def _dispatch_accepted(result) -> bool:
     return (result is not None and result.returncode == 0
             and "error" not in result.stdout.lower()
             and "error" not in result.stderr.lower())
@@ -116,12 +120,18 @@ def send_shortcut(mods: str, key: str, hold_s: float = 0.05) -> bool:
     The window target is deliberately omitted so the chord also reaches focused
     layer-shell surfaces, not just normal windows.
     """
-    # Key-name lookup uses the seat's current keymap. An input-method virtual
-    # keyboard or a non-Latin layout may not contain C/V/Insert at all. These
-    # are XKB keycodes (evdev + 8), which bypass that lookup in Hyprland.
-    key = {"c": "code:54", "v": "code:55", "insert": "code:118"}.get(key.lower(), key)
     spec = f'{{ mods = {_lua_str(mods)}, key = {_lua_str(key)}, state = %s }}'
-    down = dispatch(f"hl.dsp.send_key_state({spec % _lua_str('down')})")
+    result = _run_result(["hyprctl", "dispatch", f"hl.dsp.send_key_state({spec % _lua_str('down')})"])
+    fallback = {"c": "code:54", "v": "code:55", "insert": "code:118"}.get(key.lower())
+    # Preserve semantic C/V positions on Dvorak/Workman. Only this explicit
+    # resolution error proves no key went down: never retry an accepted chord,
+    # a timeout, or an ambiguous failure. Missing symbols on input-method or
+    # non-Latin keymaps can use the conventional XKB positions (evdev + 8).
+    if (fallback and result is not None and result.returncode != 0
+            and "send_key_state: key not found" in (result.stdout + result.stderr).lower()):
+        spec = f'{{ mods = {_lua_str(mods)}, key = {_lua_str(fallback)}, state = %s }}'
+        result = _run_result(["hyprctl", "dispatch", f"hl.dsp.send_key_state({spec % _lua_str('down')})"])
+    down = _dispatch_accepted(result)
     time.sleep(hold_s)
     up = dispatch(f"hl.dsp.send_key_state({spec % _lua_str('up')})")
     return down and up
