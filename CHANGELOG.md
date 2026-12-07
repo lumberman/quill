@@ -28,6 +28,8 @@ settings window you can use without a mouse.
   after the edit.
 - After Retry, Escape or a new choice, an answer that arrives late from an
   older request cannot change the newer result or paste.
+- Copy and paste use physical keycodes, so a virtual input-method keyboard
+  or a non-Latin layout cannot make Hyprland reject the key name.
 
 ### Install, update and remove
 

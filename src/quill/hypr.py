@@ -116,6 +116,10 @@ def send_shortcut(mods: str, key: str, hold_s: float = 0.05) -> bool:
     The window target is deliberately omitted so the chord also reaches focused
     layer-shell surfaces, not just normal windows.
     """
+    # Key-name lookup uses the seat's current keymap. An input-method virtual
+    # keyboard or a non-Latin layout may not contain C/V/Insert at all. These
+    # are XKB keycodes (evdev + 8), which bypass that lookup in Hyprland.
+    key = {"c": "code:54", "v": "code:55", "insert": "code:118"}.get(key.lower(), key)
     spec = f'{{ mods = {_lua_str(mods)}, key = {_lua_str(key)}, state = %s }}'
     down = dispatch(f"hl.dsp.send_key_state({spec % _lua_str('down')})")
     time.sleep(hold_s)

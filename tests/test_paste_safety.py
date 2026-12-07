@@ -200,6 +200,7 @@ class FakeDesktop:
         return "ok", 0
 
     def _chord(self, mods, key, dest):
+        key = {"code:54": "C", "code:55": "V", "code:118": "Insert"}.get(key.lower(), key)
         chord = (mods.upper().replace(" ", ""), key.upper())
         self.events.append(("chord", dest, chord))
         if chord in (("CTRL", "C"), ("CTRL", "INSERT")):
@@ -659,6 +660,21 @@ class CaptureFocusTests(ClipboardCase):
 
 
 class HyprDispatchTests(ClipboardCase):
+    def test_copy_and_paste_work_when_the_active_keymap_has_no_latin_keysyms(self):
+        for mods, key in (("CTRL", "C"), ("CTRL", "V"), ("SHIFT", "Insert")):
+            with self.subTest(key=key):
+                calls = []
+
+                def keymap_without_symbols(expression):
+                    calls.append(expression)
+                    return 'key = "code:' in expression
+
+                with mock.patch.object(hypr, "dispatch", side_effect=keymap_without_symbols):
+                    self.assertIs(hypr.send_shortcut(mods, key), True)
+                self.assertEqual(len(calls), 2)
+                self.assertIn('"down"', calls[0])
+                self.assertIn('"up"', calls[1])
+
     def test_dispatch_uses_exit_status_even_for_empty_output(self):
         def command_result(status):
             return subprocess.CompletedProcess([], status, "", "")
