@@ -73,15 +73,16 @@ class FakeDesktop:
 
     def run(self, args, **kwargs):
         args = [str(a) for a in args]
-        out, rc = self._handle(args, kwargs.get("input"))
+        result = self._handle(args, kwargs.get("input"))
+        out, rc = result[0], result[1]
+        err = result[2] if len(result) > 2 else ""
         if kwargs.get("text") or kwargs.get("universal_newlines") or kwargs.get("encoding"):
             if isinstance(out, bytes):
                 out = out.decode("utf-8", errors="replace")
-            err = ""
         else:
             if isinstance(out, str):
                 out = out.encode("utf-8")
-            err = b""
+            err = err.encode("utf-8")
         return subprocess.CompletedProcess(args, rc, out, err)
 
     def _handle(self, args, stdin):
@@ -99,11 +100,12 @@ class FakeDesktop:
 
     def _paste(self, args):
         if getattr(self, "paste_fails", False):
-            return "", 1
+            return "", 1, "Failed to connect to a Wayland server\n"
         primary = "--primary" in args or "-p" in args
         offer = self.primary if primary else self.clipboard
         if offer is None:
-            return "", 1
+            # What wl-paste really prints for an empty clipboard.
+            return "", 1, "Nothing is copied\n"
         kind, value = offer
         if "--list-types" in args or "-l" in args:
             return ("text/plain;charset=utf-8\nUTF8_STRING\n" if kind == "text"
@@ -402,9 +404,68 @@ class ReplaceClipboardTests(ClipboardCase):
                                  [("0xaaa", "new text")])
                 self.assertEqual(self.desk.clipboard, end)
 
-    def test_unreadable_or_empty_clipboard_refuses(self):
-        cases = (("empty", None, False),
-                 ("broken wl-paste", ("image", b"\x89PNG"), True))
+    def test_empty_clipboard_edit_goes_through_and_stays_empty(self):
+        self.desk.focused = "0xaaa"
+        self.desk.clipboard = None
+        self.assertIs(clipboard.replace_selection("new text", self.target, None), True)
+        self.assertEqual(self.desk.pastes, [("0xaaa", "new text")])
+        self.assertIsNone(self.desk.clipboard)
+
+    def test_empty_clipboard_keeps_the_result_when_restore_is_off(self):
+        self.desk.focused = "0xaaa"
+        self.desk.clipboard = None
+        self.assertIs(clipboard.replace_selection(
+            "new text", self.target, None, restore_clipboard=False), True)
+        self.assertEqual(self.desk.clipboard, ("text", "new text"))
+
+    def test_empty_clipboard_is_cleared_again_when_the_paste_chord_fails(self):
+        self.desk.focused = "0xaaa"
+        self.desk.clipboard = None
+        original_dispatch = hypr.dispatch
+
+        def reject_keys(expression):
+            return False if "send_key_state" in expression else original_dispatch(expression)
+
+        with mock.patch.object(hypr, "dispatch", reject_keys):
+            replaced = clipboard.replace_selection("new text", self.target, None)
+        self.assertIs(replaced, False)
+        self.assertEqual(self.desk.pastes, [])
+        self.assertIsNone(self.desk.clipboard)
+
+    def test_empty_clipboard_leaves_a_newer_user_copy_alone(self):
+        self.desk.focused = "0xaaa"
+        self.desk.clipboard = None
+        original_sleep = self.clock.sleep
+
+        def copy_while_the_app_reads(seconds):
+            original_sleep(seconds)
+            self.desk.clipboard = ("text", "newer user copy")
+
+        with mock.patch.object(clipboard.time, "sleep", copy_while_the_app_reads):
+            replaced = clipboard.replace_selection("new text", self.target, None)
+        self.assertIs(replaced, True)
+        self.assertEqual(self.desk.clipboard, ("text", "newer user copy"))
+
+    def test_unreadable_clipboard_refuses_even_with_no_message(self):
+        # A non-zero exit with no "nothing is copied" message is a read
+        # failure, not an empty clipboard, and must not be overwritten.
+        original = self.desk._paste
+
+        def silent_failure(args):
+            out = original(args)
+            return (out[0], out[1], "") if out[1] else out
+
+        self.desk._paste = silent_failure
+        self.desk.focused = "0xaaa"
+        self.desk.clipboard = None
+        self.assertIs(clipboard.replace_selection("new text", self.target, None), False)
+        self.assertEqual(self.desk.writes, [])
+        self.assertEqual(self.desk.pastes, [])
+
+    def test_unreadable_or_non_text_clipboard_refuses(self):
+        cases = (("image", ("image", b"\x89PNG"), False),
+                 ("broken wl-paste", ("image", b"\x89PNG"), True),
+                 ("broken wl-paste over text", ("text", "kept"), True))
         for label, start, broken in cases:
             with self.subTest(label):
                 self.desk.events.clear()
