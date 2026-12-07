@@ -341,7 +341,11 @@ class Smoke:
     def wait_layer(self, present: bool, timeout: float = 8.0) -> bool:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if any(l.get("namespace") == "quill" for l in self.layers()) == present:
+            # Hyprland can retain destroyed layers in IPC output. getPID() is
+            # -1 once the Wayland surface/client is gone; that is not an open
+            # Quill popup.
+            if any(l.get("namespace") == "quill" and l.get("pid", -1) > 0
+                   for l in self.layers()) == present:
                 if present:
                     # The surface maps before it owns the keyboard. A person
                     # cannot type that fast; a key injected now would reach

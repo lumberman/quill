@@ -42,5 +42,21 @@ class ParkIsolationTests(unittest.TestCase):
         self.assertEqual(self.park(303), [])
 
 
+class LayerLifecycleTests(unittest.TestCase):
+    def smoke(self, pid):
+        smoke = object.__new__(Smoke)
+        smoke.layers = lambda: [{"namespace": "quill", "pid": pid}]
+        return smoke
+
+    def test_destroyed_layer_does_not_keep_a_popup_open(self):
+        self.assertIs(self.smoke(-1).wait_layer(False, .01), True)
+
+    def test_destroyed_layer_cannot_satisfy_popup_open(self):
+        self.assertIs(self.smoke(-1).wait_layer(True, .01), False)
+
+    def test_live_layer_still_blocks_popup_closed(self):
+        self.assertIs(self.smoke(123).wait_layer(False, .01), False)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
