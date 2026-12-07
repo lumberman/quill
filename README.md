@@ -577,6 +577,22 @@ python3 tests/mock_openrouter.py &    # OpenRouter stand-in that verifies PKCE
 python3 tests/paste_harness.py "txet" # a text field to test replacement into
 ```
 
+### Checks before a release
+
+```bash
+export PYTHONPATH=$PWD/src:$PWD/tests
+for t in tests/test_*.py; do python3 "$t" || break; done
+python3 tests/smoke_nested_hyprland.py --park
+```
+
+`tests/test_install.py` runs the installer and the uninstall steps in a
+throwaway home folder. `tests/smoke_nested_hyprland.py` starts a second
+Hyprland inside your session, with its own clipboard, and drives the real
+`quill` against text fields and a terminal in it. A local mock stands in for
+the model, so it costs nothing and no text leaves the machine. It does not
+touch your own windows or your own clipboard. A real mouse selection and
+your own keybindings still need a manual check.
+
 ## Layout
 
 ```
