@@ -72,9 +72,13 @@ Omarchy ships everything except Ollama:
 ## Install
 
 ```bash
+git clone https://github.com/lumberman/quill.git ~/Projects/quill
 cd ~/Projects/quill
 ./install.sh
 ```
+
+To install a tagged release and not the newest code, add
+`--branch v1.0.0` to the `git clone` command.
 
 The installer will ask for your sudo password (to install Ollama), then:
 
@@ -97,6 +101,59 @@ Check the result at any time:
 ```bash
 quill doctor
 ```
+
+## Update
+
+The command and the bar icon are links into the checkout, so an update is a
+`git pull` and a re-run of the installer. The installer keeps your
+`config.toml` and your keybindings, and it adds nothing a second time.
+
+```bash
+cd ~/Projects/quill
+git pull --ff-only
+./install.sh
+quill doctor
+```
+
+The release notes are in [`CHANGELOG.md`](CHANGELOG.md).
+
+## Uninstall
+
+Quill changes a few things outside its own folder. Undo them in this order.
+The installer left a backup next to each Hyprland and shell file it edited,
+named `*.bak.<date>-before-quill`.
+
+```bash
+quill logout                      # forget a stored OpenRouter key
+sed -i '/^-- >>> quill >>>$/,/^-- <<< quill <<<$/d' \
+    ~/.config/hypr/bindings.lua ~/.config/hypr/hyprland.lua
+hyprctl reload
+```
+
+```bash
+rm ~/.config/omarchy/plugins/quill.writer
+python3 - <<'EOF'
+import json, pathlib
+path = pathlib.Path.home() / ".config/omarchy/shell.json"
+cfg = json.loads(path.read_text())
+for section in cfg.get("bar", {}).get("layout", {}).values():
+    if isinstance(section, list):
+        section[:] = [w for w in section
+                      if not (isinstance(w, dict) and w.get("id") == "quill.writer")]
+path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
+EOF
+omarchy-restart-shell
+```
+
+```bash
+rm ~/.local/bin/quill
+rm -r ~/.config/quill
+```
+
+The last command deletes your settings and a key that Quill stored in
+`~/.config/quill/credentials.json`. Skip it to keep them. Quill never
+installs or removes Ollama or its models. Remove those with `pacman` and
+`ollama rm` if you want them gone. Then delete the checkout.
 
 ## Keybindings
 

@@ -46,8 +46,10 @@ run_root() {
 
 # Read the model out of the user's config if they already have one, so a
 # re-run pulls what they actually use rather than the default.
+# A first install has no config yet. sed then fails, and with pipefail that
+# would end the script before it did anything, so the failure is ignored.
 MODEL="$(sed -n 's/^[[:space:]]*model[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' \
-          "$CONFIG_DIR/config.toml" 2>/dev/null | head -1)"
+          "$CONFIG_DIR/config.toml" 2>/dev/null | head -1 || true)"
 MODEL="${MODEL:-gemma4:12b-it-qat}"
 
 # Append a marked block to a Hyprland config file, once. The marker starts with
@@ -187,11 +189,11 @@ if ((DO_BAR)); then
     say "Linked the bar plugin"
 
     if [[ -f "$SHELL_JSON" ]]; then
-      cp "$SHELL_JSON" "$SHELL_JSON.bak.$(date +%Y%m%d-%H%M%S)-before-quill"
-      if /usr/bin/python3 - "$SHELL_JSON" <<'PYEOF'
-import json, sys, pathlib
+      if /usr/bin/python3 - "$SHELL_JSON" "$(date +%Y%m%d-%H%M%S)" <<'PYEOF'
+import json, shutil, sys, pathlib
 
 path = pathlib.Path(sys.argv[1])
+stamp = sys.argv[2]
 cfg = json.loads(path.read_text())
 layout = cfg.setdefault("bar", {}).setdefault("layout", {})
 
@@ -202,6 +204,9 @@ for section in layout.values():
         print("already in the bar layout")
         raise SystemExit(1)
 
+# Back up only when there is something to change, so a re-run leaves no
+# pile of identical copies behind.
+shutil.copy2(path, f"{path}.bak.{stamp}-before-quill")
 center = layout.setdefault("center", [])
 # Sit right after the indicator cluster so it reads as one group with the
 # dictation icon rather than drifting off past the clock.
